@@ -1,7 +1,7 @@
 const router = require('express').Router();
-const { pool } = require('../db');
-const { AppError, wrap } = require('../errors');
-const { searchPlaces, getCachedPlace, getPlaceById } = require('../openMeteo');
+const { pool } = require('../config/db');
+const { AppError, wrap } = require('../middleware/errors');
+const { searchPlaces, getCachedPlace, getPlaceById } = require('../services/openMeteo');
 
 const COLUMNS = 'place_id AS id, name, admin1, country, latitude, longitude';
 const toPlaceId = (v) => {

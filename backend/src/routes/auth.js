@@ -1,13 +1,13 @@
 const router = require('express').Router();
 const bcrypt = require('bcrypt');
 const rateLimit = require('express-rate-limit');
-const config = require('../config');
-const { pool } = require('../db');
-const { AppError, wrap, fromDbError } = require('../errors');
-const { createSession, destroySession } = require('../sessions');
-const { requireAuth } = require('../middleware');
-const { toUser } = require('../models');
-const { normalizeUsername, normalizeEmail, validateUsername, validateEmail, validatePassword } = require('../validators');
+const config = require('../config/config');
+const { pool } = require('../config/db');
+const { AppError, wrap, fromDbError } = require('../middleware/errors');
+const { createSession, destroySession } = require('../services/sessions');
+const { requireAuth } = require('../middleware/middleware');
+const { toUser } = require('../utils/models');
+const { normalizeUsername, normalizeEmail, validateUsername, validateEmail, validatePassword } = require('../utils/validators');
 
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,

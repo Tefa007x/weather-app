@@ -1,7 +1,7 @@
 const router = require('express').Router();
-const { pool } = require('../db');
-const { AppError, wrap } = require('../errors');
-const { geocode, getPlaceById, rememberPlace, getForecast } = require('../openMeteo');
+const { pool } = require('../config/db');
+const { AppError, wrap } = require('../middleware/errors');
+const { geocode, getPlaceById, rememberPlace, getForecast } = require('../services/openMeteo');
 
 async function recordSearch(userId, place) {
   try {

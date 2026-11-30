@@ -1,7 +1,7 @@
-const config = require('./config');
+const config = require('../config/config');
 const { TtlCache } = require('./cache');
-const { AppError } = require('./errors');
-const { describe } = require('./weatherCodes');
+const { AppError } = require('../middleware/errors');
+const { describe } = require('../utils/weatherCodes');
 
 const cache = new TtlCache(500);
 const inFlight = new Map();

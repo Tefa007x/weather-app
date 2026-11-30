@@ -1,5 +1,5 @@
 const rateLimit = require('express-rate-limit');
-const config = require('./config');
+const config = require('../config/config');
 const { AppError } = require('./errors');
 
 // Per signed-in user (requireAuth runs first): one account cannot burn the shared Open-Meteo quota.

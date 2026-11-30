@@ -1,6 +1,6 @@
 const crypto = require('crypto');
-const { pool } = require('./db');
-const config = require('./config');
+const { pool } = require('../config/db');
+const config = require('../config/config');
 
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
 

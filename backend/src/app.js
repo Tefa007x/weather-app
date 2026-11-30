@@ -1,11 +1,11 @@
 const express = require('express');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
-const config = require('./config');
-const { pool } = require('./db');
-const { AppError, wrap } = require('./errors');
-const { requireReady, requireAuth, sameOriginGuard, noStore, requestLog } = require('./middleware');
-const limits = require('./limits');
+const config = require('./config/config');
+const { pool } = require('./config/db');
+const { AppError, wrap } = require('./middleware/errors');
+const { requireReady, requireAuth, sameOriginGuard, noStore, requestLog } = require('./middleware/middleware');
+const limits = require('./middleware/limits');
 
 const UPSTREAM_PATHS = ['/places/search', '/weather', '/world'];
 const isUpstream = (req) => UPSTREAM_PATHS.some((p) => req.path === p || req.path.startsWith(`${p}/`)) || (req.method === 'POST' && req.path === '/favorites');

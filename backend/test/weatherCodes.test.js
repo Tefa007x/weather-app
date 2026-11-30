@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { describe } = require('../src/weatherCodes');
+const { describe } = require('../src/utils/weatherCodes');
 
 test('day and night variants', () => {
   assert.deepStrictEqual(describe(0, true), { label: 'Clear Sky', icon: 'sun' });
