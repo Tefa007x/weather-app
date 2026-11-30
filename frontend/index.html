@@ -20,6 +20,11 @@
   </div>
   <div class="boot-skeleton-bar" aria-hidden="true"></div>
   <div class="boot-caption">Restoring session…</div>
+  <noscript><p class="boot-fallback-msg">JavaScript is required to run WeatherApp.</p></noscript>
+  <div class="boot-stuck-fallback">
+    <span>Taking longer than expected.</span>
+    <a href="" class="boot-reload-link">Reload page</a>
+  </div>
 </div>
 
 <!-- ══════════════════════════════════════════════════════════
@@ -66,7 +71,7 @@
           <label for="auth-username" class="input-label">Username</label>
           <div class="field">
             <span class="field-ic" aria-hidden="true">👤</span>
-            <input type="text" id="auth-username" placeholder="Enter your username" autocomplete="username">
+            <input type="text" id="auth-username" placeholder="Enter your username" autocomplete="off" disabled>
           </div>
         </div>
 
@@ -179,11 +184,18 @@
                 placeholder="Search for a city..."
                 autocomplete="off" required
                 role="combobox" aria-autocomplete="list"
-                aria-expanded="false" aria-controls="ac-dropdown">
+                aria-expanded="false" aria-controls="ac-options">
             </div>
             <button type="submit" class="show-btn">Show Weather</button>
           </form>
-          <div id="ac-dropdown" class="ac-dropdown" role="listbox" aria-label="Matching cities"></div>
+          <div id="ac-dropdown" class="ac-dropdown">
+            <div class="ac-header">
+              <span id="ac-header-title">Matching Cities</span>
+              <span>↑ ↓ Select • Enter</span>
+            </div>
+            <div id="ac-options" role="listbox" aria-label="Matching cities"></div>
+            <div id="ac-empty" class="ac-empty" hidden></div>
+          </div>
         </div>
 
         <!-- Quick City Filter Chips -->
@@ -254,53 +266,53 @@
             </button>
           </div>
 
-          <dl class="wcard-stats" id="hero-stats-dl">
+          <div class="wcard-stats" id="hero-stats-dl">
             <div class="stat">
               <span class="stat-ic" aria-hidden="true">🌡</span>
               <div class="stat-meta">
-                <dt class="stat-label">Feels Like</dt>
-                <dd class="stat-val" id="hero-feels-val">--°</dd>
+                <span class="stat-label">Feels Like</span>
+                <div class="stat-val" id="hero-feels-val">--°</div>
               </div>
             </div>
             <div class="stat">
               <span class="stat-ic" aria-hidden="true">💧</span>
               <div class="stat-meta">
-                <dt class="stat-label">Humidity</dt>
-                <dd class="stat-val" id="hero-humidity-val">--%</dd>
+                <span class="stat-label">Humidity</span>
+                <div class="stat-val" id="hero-humidity-val">--%</div>
               </div>
             </div>
             <div class="stat" id="stat-wind-card">
               <span class="stat-ic" aria-hidden="true">💨</span>
               <div class="stat-meta">
-                <dt class="stat-label">Wind Speed</dt>
-                <dd class="stat-val" id="hero-wind-val">-- km/h</dd>
+                <span class="stat-label">Wind Speed</span>
+                <div class="stat-val" id="hero-wind-val">-- km/h</div>
               </div>
             </div>
             <div class="stat">
               <span class="stat-ic" aria-hidden="true">🔆</span>
               <div class="stat-meta">
-                <dt class="stat-label">UV Index</dt>
-                <dd class="stat-val" id="hero-uv-val">
+                <span class="stat-label">UV Index</span>
+                <div class="stat-val" id="hero-uv-val">
                   <span id="hero-uv-num">--</span>
                   <span class="uv-pill uv-low" id="hero-uv-pill">Low</span>
-                </dd>
+                </div>
               </div>
             </div>
             <div class="stat">
               <span class="stat-ic" aria-hidden="true">☔</span>
               <div class="stat-meta">
-                <dt class="stat-label">Rain Chance</dt>
-                <dd class="stat-val" id="hero-rain-val">--%</dd>
+                <span class="stat-label">Rain Chance</span>
+                <div class="stat-val" id="hero-rain-val">--%</div>
               </div>
             </div>
             <div class="stat">
               <span class="stat-ic" aria-hidden="true">🌅</span>
               <div class="stat-meta">
-                <dt class="stat-label">Sunrise / Sunset</dt>
-                <dd class="stat-val" id="hero-sun-val">-- / --</dd>
+                <span class="stat-label">Sunrise / Sunset</span>
+                <div class="stat-val" id="hero-sun-val">-- / --</div>
               </div>
             </div>
-          </dl>
+          </div>
         </article>
 
         <!-- 24-Hour Hourly Forecast -->
@@ -372,7 +384,7 @@
             </div>
           </div>
 
-          <form class="settings-card" id="settings-form" novalidate>
+          <form class="settings-card" id="settings-form" autocomplete="off" novalidate>
             <h3 class="s-card-title">👤 Account Security &amp; Credentials</h3>
 
             <div class="avatar-row">
@@ -386,14 +398,14 @@
             <div class="s-field">
               <label for="settings-username-input" class="s-label">Username</label>
               <div class="s-input-wrap">
-                <input id="settings-username-input" autocomplete="username" value="" required>
+                <input id="settings-username-input" autocomplete="off" value="" required>
               </div>
             </div>
 
             <div class="s-field">
               <label for="settings-email-input" class="s-label">Email Address</label>
               <div class="s-input-wrap">
-                <input id="settings-email-input" type="email" autocomplete="email" value="" required>
+                <input id="settings-email-input" type="email" autocomplete="off" value="" required>
               </div>
             </div>
 
@@ -405,7 +417,7 @@
                 <span class="req-pill" id="current-pwd-req-pill">Required</span>
               </div>
               <div class="s-input-wrap" id="current-pwd-wrap">
-                <input id="settings-current-password" type="password" placeholder="••••••••" autocomplete="current-password">
+                <input id="settings-current-password" type="password" placeholder="••••••••" autocomplete="new-password" readonly>
                 <button type="button" class="eye-toggle" data-eye-target="settings-current-password" aria-label="Show current password" aria-pressed="false">👁</button>
               </div>
             </div>
@@ -415,7 +427,7 @@
                 <label for="settings-new-password" class="s-label">New Password (leave blank to keep unchanged)</label>
               </div>
               <div class="s-input-wrap">
-                <input id="settings-new-password" type="password" placeholder="••••••••" autocomplete="new-password">
+                <input id="settings-new-password" type="password" placeholder="••••••••" autocomplete="new-password" readonly>
                 <button type="button" class="eye-toggle" data-eye-target="settings-new-password" aria-label="Show new password" aria-pressed="false">👁</button>
               </div>
               <div class="pwd-meter" id="pwd-meter" aria-live="polite">
@@ -437,7 +449,7 @@
                 <label for="settings-confirm-password" class="s-label">Confirm New Password</label>
               </div>
               <div class="s-input-wrap">
-                <input id="settings-confirm-password" type="password" placeholder="••••••••" autocomplete="new-password">
+                <input id="settings-confirm-password" type="password" placeholder="••••••••" autocomplete="new-password" readonly>
                 <button type="button" class="eye-toggle" data-eye-target="settings-confirm-password" aria-label="Show confirm password" aria-pressed="false">👁</button>
               </div>
             </div>

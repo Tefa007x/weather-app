@@ -2005,6 +2005,33 @@ input[type="password"]::-ms-clear {
   color: var(--text-secondary);
   font-weight: 500;
 }
+.boot-splash.hidden .boot-skeleton-bar::after,
+.boot-splash.hidden .boot-stuck-fallback {
+  animation: none;
+}
+.boot-fallback-msg {
+  font-size: 13px;
+  color: var(--warn-amber);
+  margin-top: 4px;
+}
+.boot-stuck-fallback {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  opacity: 0;
+  visibility: hidden;
+  animation: bootReveal 0.3s ease 10s forwards;
+}
+.boot-reload-link {
+  color: var(--accent-cyan);
+  font-weight: 600;
+  text-decoration: underline;
+}
+@keyframes bootReveal {
+  to { opacity: 1; visibility: visible; }
+}
 
 /* Search container + autocomplete */
 .search-container { 
@@ -2676,4 +2703,20 @@ input[type="password"]::-ms-clear {
   border-color: rgba(255, 179, 71, 0.72);
   background: rgba(255, 179, 71, 0.06);
   box-shadow: 0 0 0 3px rgba(255, 179, 71, 0.14);
+}
+
+/* 7-Day forecast cards: align all labels, icons, and temps on the same baseline */
+.fc-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+}
+.fc-day {
+  margin-bottom: 10px;
+}
+.fc-icon-wrap {
+  height: 62px;
+  padding-top: 10px;
+  margin-bottom: 8px;
 }
