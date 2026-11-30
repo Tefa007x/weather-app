@@ -10,6 +10,38 @@ const $ = (id) => document.getElementById(id);
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DEFAULT_CITY = 'Cairo';
 const WORLD_REFRESH_MS = 10 * 60 * 1000;
+const UI_STATE_KEY = 'wa_ui_state_v1';
+const VALID_VIEWS = new Set(['dashboard', 'weather', 'settings']);
+
+function readUiState(userId) {
+  try {
+    const raw = sessionStorage.getItem(UI_STATE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && parsed.userId === userId ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveUiState(patch = {}) {
+  if (!S.user) return;
+  try {
+    const prev = readUiState(S.user.id) || {
+      userId: S.user.id,
+      view: S.view || 'dashboard',
+      placeId: S.weather?.place?.id ?? null,
+      placeName: S.weather?.place?.name ?? '',
+      dayIndex: S.selectedDayIndex || 0,
+    };
+    sessionStorage.setItem(UI_STATE_KEY, JSON.stringify({ ...prev, ...patch, userId: S.user.id }));
+  } catch { /* ignore storage errors */ }
+}
+
+function clearUiState() {
+  try { sessionStorage.removeItem(UI_STATE_KEY); } catch { /* ignore */ }
+  if (location.hash) history.replaceState(null, '', `${location.pathname}${location.search}`);
+}
 
 const S = {
   user: null,
@@ -28,6 +60,7 @@ const S = {
   acIndex: -1,
   acTimer: null,
   acSeq: 0,
+  view: 'dashboard',
 };
 
 const ICON_TEMPLATES = {
@@ -90,8 +123,10 @@ function fmtWind(kmh) {
   if (S.unit === 'F') return `${Math.round(kmh * 0.621371)} mph`;
   return `${Math.round(kmh)} km/h`;
 }
-const placeLabel = (p) => (p.country ? `${p.name}, ${p.country}` : p.name);
-
+const placeLabel = (p) => {
+  const admin = p.admin1 && !p.admin1.toLowerCase().includes(p.name.toLowerCase()) ? p.admin1 : '';
+  return [p.name, admin, p.country].filter(Boolean).join(', ');
+};
 function formatCoords(lat, lon) {
   const ns = lat >= 0 ? 'N' : 'S';
   const ew = lon >= 0 ? 'E' : 'W';
@@ -106,8 +141,8 @@ function formatLocalTime(tz) {
   } catch { return '--:--'; }
 }
 
-function formatHourLabel(isoTime, idx) {
-  if (idx === 0) return 'Now';
+function formatHourLabel(isoTime, isNow = false) {
+  if (isNow) return 'Now';
   const hh = Number(String(isoTime || '').slice(11, 13));
   if (!Number.isFinite(hh)) return '--';
   const period = hh >= 12 ? 'PM' : 'AM';
@@ -166,25 +201,35 @@ function showScreen(name) {
   $('screen-app').classList.toggle('active', name === 'app');
 }
 
-function switchAppView(viewId) {
+function switchAppView(viewId, { persist = true } = {}) {
+  const target = VALID_VIEWS.has(viewId) ? viewId : 'dashboard';
+  S.view = target;
+
   document.querySelectorAll('.sidebar .nav-item').forEach((b) => b.classList.remove('active'));
-  const nav = $(`nav-btn-${viewId}`);
+  const nav = $(`nav-btn-${target}`);
   if (nav) nav.classList.add('active');
 
   document.querySelectorAll('.sub-view').forEach((v) => v.classList.remove('active'));
-  const view = $(`view-${viewId}`);
+  const view = $(`view-${target}`);
   if (view) view.classList.add('active');
 
   const wrap = $('main-app-wrap');
   const panel = $('places-panel');
-  if (viewId === 'settings') {
+  if (target === 'settings') {
     panel.style.display = 'none';
     wrap.classList.add('settings-active');
     updateSettingsSecurityHint();
   } else {
     panel.style.display = 'flex';
     wrap.classList.remove('settings-active');
-    if (viewId === 'weather') ensureWorld(false);
+    if (target === 'weather') ensureWorld(false);
+  }
+
+  if (persist) {
+    saveUiState({ view: target });
+    if (location.hash !== `#${target}`) {
+      history.replaceState(null, '', `${location.pathname}${location.search}#${target}`);
+    }
   }
 }
 
@@ -195,7 +240,37 @@ function showAuthError(msg) {
   el.style.display = 'block';
 }
 
+function resetPasswordVisibility() {
+  const authInput = $('auth-password');
+  const authBtn = $('auth-eye-btn');
+  if (authInput) authInput.type = 'password';
+  if (authBtn) {
+    authBtn.setAttribute('aria-pressed', 'false');
+    authBtn.setAttribute('aria-label', 'Show password');
+    authBtn.style.color = 'var(--text-secondary)';
+  }
+  document.querySelectorAll('.eye-toggle[data-eye-target]').forEach((btn) => {
+    const input = $(btn.dataset.eyeTarget);
+    if (input) input.type = 'password';
+    btn.setAttribute('aria-pressed', 'false');
+    const baseLabel = (btn.getAttribute('aria-label') || 'password').replace(/^(Show|Hide)\s+/i, '');
+    btn.setAttribute('aria-label', `Show ${baseLabel}`);
+    btn.style.color = 'var(--text-secondary)';
+  });
+}
+
+function lockSettingsPasswords() {
+  ['settings-current-password', 'settings-new-password', 'settings-confirm-password'].forEach((id) => {
+    const el = $(id);
+    if (el) {
+      el.value = '';
+      el.setAttribute('readonly', '');
+    }
+  });
+}
+
 function setAuthTab(mode) {
+  const switched = S.signupMode !== (mode === 'signup');
   S.signupMode = mode === 'signup';
   const signup = S.signupMode;
   $('auth-error-msg').style.display = 'none';
@@ -205,8 +280,11 @@ function setAuthTab(mode) {
   $('tab-btn-signup').classList.toggle('on', signup);
   $('tab-btn-signup').setAttribute('aria-selected', String(signup));
 
+  const usernameInput = $('auth-username');
   $('signup-name-group').style.display = signup ? 'block' : 'none';
-  $('auth-username').placeholder = 'Enter your username';
+  usernameInput.disabled = !signup;
+  usernameInput.setAttribute('autocomplete', signup ? 'username' : 'off');
+  usernameInput.placeholder = 'Enter your username';
 
   const identifier = $('auth-identifier');
   $('auth-identifier-label').textContent = signup ? 'Email Address' : 'Username or Email';
@@ -218,8 +296,15 @@ function setAuthTab(mode) {
   pwd.placeholder = signup ? 'Create a new password' : 'Enter your password';
   pwd.setAttribute('autocomplete', signup ? 'new-password' : 'current-password');
 
-  if (signup) updatePasswordMeter(pwd.value, 'auth');
-  else resetPasswordMeter('auth');
+  if (switched) {
+    $('auth-form').reset();
+    resetPasswordVisibility();
+    resetPasswordMeter('auth');
+  } else if (signup) {
+    updatePasswordMeter(pwd.value, 'auth');
+  } else {
+    resetPasswordMeter('auth');
+  }
 
   $('auth-submit-btn').textContent = signup ? 'Create Account & Continue' : 'Sign In to Dashboard';
   $('auth-switch-text').textContent = signup ? 'Already have an account?' : "Don't have an account?";
@@ -268,28 +353,54 @@ async function handleAuthSubmit(e) {
   }
 }
 
-async function enterApp(user, { silent = false } = {}) {
+async function enterApp(user, { silent = false, restore = false } = {}) {
   S.user = user;
   S.unit = user.temperatureUnit === 'F' ? 'F' : 'C';
   applyUnitUi();
   updateUserInterface();
   $('auth-form').reset();
+  resetPasswordVisibility();
+  lockSettingsPasswords();
   resetPasswordMeter('auth');
   $('city-search-input').value = '';
   closeAutocomplete();
   showScreen('app');
-  switchAppView('dashboard');
-  setDashboardState('idle');
+
+  const saved = restore ? readUiState(user.id) : null;
+  const hashView = location.hash.replace(/^#/, '');
+  const initialView = (saved && VALID_VIEWS.has(saved.view))
+    ? saved.view
+    : (restore && VALID_VIEWS.has(hashView) ? hashView : 'dashboard');
+
+  switchAppView(initialView);
   syncFavControls(false, false);
   if (!silent) showToast(`Welcome, ${user.username}!`);
-  loadPlaces();
+
+  if (saved && Number.isSafeInteger(saved.placeId)) {
+    setDashboardState('loading');
+    loadPlaces({ autoRestore: false });
+    loadWeather(
+      new URLSearchParams({ id: String(saved.placeId), track: 'false' }),
+      saved.placeName || '',
+      { dayIndex: Number.isInteger(saved.dayIndex) ? saved.dayIndex : 0 },
+    );
+  } else if (saved && saved.placeId === null) {
+    setDashboardState('idle');
+    loadPlaces({ autoRestore: false });
+  } else {
+    setDashboardState('loading');
+    loadPlaces({ autoRestore: true });
+  }
 }
 
 function resetClientState() {
   S.seq += 1;
   closeAutocomplete();
-  Object.assign(S, { user: null, weather: null, days: [], selectedDayIndex: 0, favorites: [], recent: [], world: null, worldAt: 0 });
+  clearUiState();
+  Object.assign(S, { user: null, view: 'dashboard', weather: null, days: [], selectedDayIndex: 0, favorites: [], recent: [], world: null, worldAt: 0 });
   $('settings-form').reset();
+  lockSettingsPasswords();
+  resetPasswordVisibility();
   $('settings-error-msg').style.display = 'none';
   resetPasswordMeter('auth');
   resetPasswordMeter('settings');
@@ -338,26 +449,23 @@ function closeAutocomplete() {
 function renderAutocomplete(items, query) {
   const dd = $('ac-dropdown');
   const input = $('city-search-input');
-  if (!dd || !input) return;
-  dd.textContent = '';
+  const title = $('ac-header-title');
+  const list = $('ac-options');
+  const empty = $('ac-empty');
+  if (!dd || !input || !list || !empty) return;
+  list.textContent = '';
   S.acItems = items;
   S.acIndex = -1;
 
-  const header = document.createElement('div');
-  header.className = 'ac-header';
-  const leftSpan = document.createElement('span');
-  leftSpan.textContent = items.length ? `Matching Cities (${items.length})` : 'No Matches';
-  const rightSpan = document.createElement('span');
-  rightSpan.textContent = '↑ ↓ Select • Enter';
-  header.append(leftSpan, rightSpan);
-  dd.appendChild(header);
+  if (title) title.textContent = items.length ? `Matching Cities (${items.length})` : 'No Matches';
 
   if (!items.length) {
-    const empty = document.createElement('div');
-    empty.className = 'ac-empty';
+    list.hidden = true;
+    empty.hidden = false;
     empty.textContent = `No matching cities found for "${query}".`;
-    dd.appendChild(empty);
   } else {
+    list.hidden = false;
+    empty.hidden = true;
     items.forEach((item, idx) => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -381,7 +489,7 @@ function renderAutocomplete(items, query) {
 
       btn.append(nameWrap, coords);
       btn.addEventListener('click', () => selectAutocompletePlace(item));
-      dd.appendChild(btn);
+      list.appendChild(btn);
     });
   }
 
@@ -431,6 +539,9 @@ function setDashboardState(state) {
   $('forecast-section').style.display = isReady ? 'block' : 'none';
   const hs = $('hourly-section');
   if (hs) hs.style.display = isReady ? 'block' : 'none';
+  if (isIdle) {
+    document.querySelectorAll('.quick-chips .chip.active').forEach((c) => c.classList.remove('active'));
+  }
 }
 
 function showErrorState({ title, desc, actionLabel, action }) {
@@ -458,7 +569,7 @@ function loadCity(name, { track = true } = {}) {
   return loadWeather(params, name);
 }
 
-async function loadWeather(params, label) {
+async function loadWeather(params, label, { dayIndex = 0 } = {}) {
   const seq = ++S.seq;
   closeAutocomplete();
   setDashboardState('loading');
@@ -467,10 +578,16 @@ async function loadWeather(params, label) {
     if (seq !== S.seq) return;
 
     S.weather = data;
-    S.selectedDayIndex = 0;
     S.days = data.daily.map((d, i) => {
       const weekday = WEEKDAYS[new Date(`${d.date}T12:00:00Z`).getUTCDay()];
       return { ...d, dayLabel: i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : weekday };
+    });
+    S.selectedDayIndex = Math.min(Math.max(Number(dayIndex) || 0, 0), Math.max(S.days.length - 1, 0));
+
+    saveUiState({
+      placeId: data.place.id,
+      placeName: data.place.name,
+      dayIndex: S.selectedDayIndex,
     });
 
     setDashboardState('ready');
@@ -482,7 +599,9 @@ async function loadWeather(params, label) {
     renderHeroCard();
     renderHourlyTrack();
     renderForecastTrack();
-    $('forecast-viewport').scrollTo({ left: 0, behavior: 'smooth' });
+    const activeCard = $('forecast-track').children[S.selectedDayIndex];
+    if (activeCard) activeCard.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
+    else $('forecast-viewport').scrollTo({ left: 0, behavior: 'smooth' });
     loadPlaces();
   } catch (err) {
     if (seq !== S.seq || err.status === 401) return;
@@ -492,8 +611,13 @@ async function loadWeather(params, label) {
         desc: "We couldn't locate weather coordinates for this search query. Please verify the spelling or select a city from the list.",
         actionLabel: 'Clear Search',
         action: () => {
+          S.weather = null;
+          S.days = [];
+          S.selectedDayIndex = 0;
+          saveUiState({ placeId: null, placeName: '', dayIndex: 0 });
           $('city-search-input').value = '';
           setDashboardState('idle');
+          syncFavControls(false, false);
           S.retry = null;
         },
       });
@@ -502,7 +626,7 @@ async function loadWeather(params, label) {
         title: 'Weather Service Unavailable',
         desc: err.message,
         actionLabel: 'Try Again',
-        action: () => loadWeather(params, label),
+        action: () => loadWeather(params, label, { dayIndex }),
       });
     }
   }
@@ -552,25 +676,31 @@ function renderHeroCard() {
     localTimeBadge.style.display = 'none';
   }
 
+  const d = S.days[S.selectedDayIndex] || S.days[0];
   let temp, mode, cond, pill, feels, hum, wind, uvData, rainData, sunrise, sunset;
-  if (S.selectedDayIndex === 0) {
-    const c = w.current;
-    const d0 = S.days[0];
-    temp = c.temperature; mode = 'Now • Current Condition'; cond = c.condition; pill = 'Today';
-    feels = c.feelsLike; hum = c.humidity; wind = c.windSpeed;
-    uvData = c.uvIndex ?? (d0 ? d0.uvIndex : null);
-    rainData = c.rainChance ?? (d0 ? d0.rainChance : null);
-    sunrise = c.sunrise ?? (d0 ? d0.sunrise : null);
-    sunset = c.sunset ?? (d0 ? d0.sunset : null);
-  } else {
-    const d = S.days[S.selectedDayIndex];
-    temp = d.high; mode = `Forecast • High ${formatRawDegree(d.high)} / Low ${formatRawDegree(d.low)}`;
-    cond = d.condition; pill = d.dayLabel; feels = d.feelsLike; hum = d.humidity; wind = d.windSpeed;
+  if (d) {
+    temp = d.high;
+    const nowPart = S.selectedDayIndex === 0 && Number.isFinite(w.current?.temperature)
+      ? `Now ${formatRawDegree(w.current.temperature)} • `
+      : '';
+    mode = `${nowPart}High ${formatRawDegree(d.high)} / Low ${formatRawDegree(d.low)}`;
+    cond = d.condition;
+    pill = d.dayLabel;
+    feels = d.feelsLike;
+    hum = d.humidity;
+    wind = d.windSpeed;
     uvData = d.uvIndex ?? null;
     rainData = d.rainChance ?? null;
     sunrise = d.sunrise ?? null;
     sunset = d.sunset ?? null;
+  } else {
+    const c = w.current;
+    temp = c.temperature; mode = 'Now • Current Condition'; cond = c.condition; pill = 'Today';
+    feels = c.feelsLike; hum = c.humidity; wind = c.windSpeed;
+    uvData = c.uvIndex ?? null; rainData = c.rainChance ?? null;
+    sunrise = c.sunrise ?? null; sunset = c.sunset ?? null;
   }
+
   $('hero-temperature-val').textContent = formatRawDegree(temp);
   $('hero-temp-mode-label').textContent = mode;
   $('hero-condition-text').textContent = condText(cond);
@@ -609,30 +739,40 @@ function renderHeroCard() {
     sunValEl.closest('.stat').style.display = 'none';
   }
 
-  const isFav = S.favorites.some((f) => f.id === w.place.id);
-  syncFavControls(isFav, true);
+  syncFavControls(Boolean(w.isFavorite), true);
 }
 
 // ── 24-HOUR HOURLY STRIP ──
 function renderHourlyTrack() {
   const section = $('hourly-section');
   const track = $('hourly-track');
+  const titleEl = $('hourly-section-title');
   if (!section || !track) return;
-  const items = (S.weather && Array.isArray(S.weather.hourly)) ? S.weather.hourly : [];
+
+  const selectedDay = S.days[S.selectedDayIndex];
+  const isRollingToday = S.selectedDayIndex === 0 && Array.isArray(S.weather?.hourly) && S.weather.hourly.length > 0;
+  const items = isRollingToday
+    ? S.weather.hourly
+    : (Array.isArray(selectedDay?.hourly) ? selectedDay.hourly : []);
+
   if (!items.length) {
     section.style.display = 'none';
     return;
   }
   section.style.display = 'block';
+  if (titleEl && selectedDay) {
+    titleEl.textContent = `${selectedDay.dayLabel} — 24-Hour Hourly Forecast`;
+  }
   track.textContent = '';
 
   items.forEach((slot, idx) => {
+    const isNow = isRollingToday && idx === 0;
     const card = document.createElement('div');
-    card.className = `hr-slot ${idx === 0 ? 'now' : ''}`;
+    card.className = `hr-slot ${isNow ? 'now' : ''}`;
 
     const timeEl = document.createElement('div');
     timeEl.className = 'hr-time';
-    timeEl.textContent = formatHourLabel(slot.time, idx);
+    timeEl.textContent = formatHourLabel(slot.time, isNow);
 
     const iconEl = document.createElement('div');
     iconEl.className = 'hr-icon';
@@ -655,24 +795,28 @@ function renderHourlyTrack() {
 
     const rainPct = document.createElement('div');
     rainPct.className = 'hr-rain-pct';
-    rainPct.textContent = `💧 ${pct}%`;
+    rainPct.textContent = `☔ ${pct}%`;
     rainWrap.append(rainBar, rainPct);
 
     card.append(timeEl, iconEl, tempEl, rainWrap);
     track.appendChild(card);
   });
+
+  const viewport = $('hourly-viewport');
+  if (viewport) viewport.scrollLeft = 0;
 }
 
 // ── FORECAST CAROUSEL ──
-function renderForecastTrack() {
+function renderForecastTrack({ focusActive = false } = {}) {
   const track = $('forecast-track');
+  const hadFocus = track.contains(document.activeElement);
   track.textContent = '';
 
   S.days.forEach((day, idx) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `fc-card ${idx === S.selectedDayIndex ? 'active-day' : ''}`;
-    btn.setAttribute('aria-label', `${day.dayLabel}: High ${formatRawDegree(day.high)}, Low ${formatRawDegree(day.low)}, ${day.condition.label}`);
+    btn.setAttribute('aria-pressed', String(idx === S.selectedDayIndex));
 
     const dayDiv = document.createElement('div');
     dayDiv.className = 'fc-day';
@@ -698,38 +842,67 @@ function renderForecastTrack() {
     if (Number.isFinite(day.rainChance) && day.rainChance > 0) {
       const badge = document.createElement('span');
       badge.className = 'fc-rain-badge';
-      badge.textContent = `💧 ${day.rainChance}%`;
+      badge.textContent = `☔ ${day.rainChance}%`;
       btn.appendChild(badge);
     }
 
+    const srCond = document.createElement('span');
+    srCond.className = 'sr-only';
+    srCond.textContent = `, ${day.condition.label}`;
+    btn.appendChild(srCond);
+
     btn.addEventListener('click', () => {
       S.selectedDayIndex = idx;
+      saveUiState({ dayIndex: idx });
       renderHeroCard();
-      renderForecastTrack();
+      renderHourlyTrack();
+      renderForecastTrack({ focusActive: true });
     });
     track.appendChild(btn);
   });
+
+  if (focusActive || hadFocus) {
+    const active = track.children[S.selectedDayIndex];
+    if (active) active.focus({ preventScroll: true });
+  }
 }
 
-function carouselNavigate(dir) {
+function carouselNavigate(dir, { focusActive = false } = {}) {
   const total = S.days.length;
   if (!total) return;
   S.selectedDayIndex = (S.selectedDayIndex + dir + total) % total;
+  saveUiState({ dayIndex: S.selectedDayIndex });
   renderHeroCard();
-  renderForecastTrack();
+  renderHourlyTrack();
+  renderForecastTrack({ focusActive });
   const active = $('forecast-track').children[S.selectedDayIndex];
   if (active) active.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
 }
 
 // ── MY PLACES ──
-async function loadPlaces() {
+async function loadPlaces({ autoRestore = false } = {}) {
+  const startSeq = S.seq;
   try {
     const data = await api('GET', '/places');
     S.favorites = data.favorites;
     S.recent = data.recent;
-  } catch { return; }
+  } catch {
+    if (autoRestore && S.seq === startSeq && !S.weather) setDashboardState('idle');
+    return;
+  }
+  if (S.weather) {
+    S.weather.isFavorite = S.favorites.some((f) => f.id === S.weather.place.id);
+  }
   renderPlaces();
   renderHeroCard();
+  if (autoRestore && S.seq === startSeq && !S.weather) {
+    const last = S.recent[0] || S.favorites[0];
+    if (last) {
+      loadWeather(new URLSearchParams({ id: String(last.id), track: 'false' }), last.name);
+    } else {
+      setDashboardState('idle');
+    }
+  }
 }
 
 function renderPlaces() {
@@ -750,6 +923,7 @@ function renderPlacesList(containerId, items, removable) {
     const empty = document.createElement('div');
     empty.style.cssText = 'font-size:12.5px;color:var(--text-secondary);padding:6px 0';
     empty.textContent = removable ? 'No favorite cities saved.' : 'No recent searches.';
+    empty.setAttribute('role', 'listitem');
     container.appendChild(empty);
     return;
   }
@@ -763,6 +937,7 @@ function renderPlacesList(containerId, items, removable) {
     cityBtn.type = 'button';
     cityBtn.className = 'place-btn';
     cityBtn.textContent = placeLabel(place);
+    cityBtn.title = cityBtn.textContent;
     cityBtn.addEventListener('click', () => {
       switchAppView('dashboard');
       loadWeather(new URLSearchParams({ id: String(place.id) }), place.name);
@@ -879,7 +1054,6 @@ function renderWorldWeatherGrid() {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'world-card';
-    card.setAttribute('aria-label', `Inspect ${city.name}, ${city.country}: ${formatTemp(city.temperature)}, ${city.condition.label}`);
 
     const left = document.createElement('div');
     left.className = 'wc-left';
@@ -1085,6 +1259,8 @@ async function handleSaveSettings(e) {
     updateUserInterface();
     ['settings-current-password', 'settings-new-password', 'settings-confirm-password'].forEach((id) => { $(id).value = ''; });
     resetPasswordMeter('settings');
+    lockSettingsPasswords();
+    resetPasswordVisibility();
     updateSettingsSecurityHint();
     showToast('Profile settings saved successfully!');
   } catch (err) {
@@ -1131,8 +1307,8 @@ function bindEvents() {
   const fcViewport = $('forecast-viewport');
   if (fcViewport) {
     fcViewport.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowLeft') { e.preventDefault(); carouselNavigate(-1); }
-      if (e.key === 'ArrowRight') { e.preventDefault(); carouselNavigate(1); }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); carouselNavigate(-1, { focusActive: true }); }
+      if (e.key === 'ArrowRight') { e.preventDefault(); carouselNavigate(1, { focusActive: true }); }
     });
   }
 
@@ -1154,7 +1330,7 @@ function bindEvents() {
     searchInput.addEventListener('input', () => {
       clearTimeout(S.acTimer);
       const q = searchInput.value.trim();
-      if (q.length < 2) {
+      if (q.length < 3) {
         closeAutocomplete();
         return;
       }
@@ -1191,6 +1367,17 @@ function bindEvents() {
     });
   });
 
+  ['settings-current-password', 'settings-new-password', 'settings-confirm-password'].forEach((id) => {
+    const input = $(id);
+    if (!input) return;
+    const unlock = () => input.removeAttribute('readonly');
+    input.addEventListener('pointerdown', unlock);
+    input.addEventListener('focus', unlock);
+    input.addEventListener('blur', () => {
+      if (!input.value) input.setAttribute('readonly', '');
+    });
+  });
+
   $('settings-email-input')?.addEventListener('input', updateSettingsSecurityHint);
   $('settings-confirm-password')?.addEventListener('input', updateSettingsSecurityHint);
   $('settings-new-password')?.addEventListener('input', (e) => {
@@ -1216,14 +1403,17 @@ async function init() {
   const minSplash = new Promise((r) => setTimeout(r, 300));
   try {
     const [{ user }] = await Promise.all([api('GET', '/auth/me'), minSplash]);
-    await enterApp(user, { silent: true });
+    await enterApp(user, { silent: true, restore: true });
   } catch (err) {
     await minSplash;
     showScreen('auth');
     setAuthTab('login');
-    if (err.status === 0) showAuthError(err.message);
+    if (err.status !== 401) showAuthError(err.message);
   } finally {
-    if (bootSplash) bootSplash.classList.add('hidden');
+    if (bootSplash) {
+      bootSplash.classList.add('hidden');
+      bootSplash.setAttribute('aria-hidden', 'true');
+    }
   }
 }
 
