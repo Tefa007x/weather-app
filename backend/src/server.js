@@ -1,8 +1,8 @@
-const config = require('./config');
-const { pool } = require('./db');
+const config = require('./config/config');
+const { pool } = require('./config/db');
 const { createApp } = require('./app');
-const { runMigrations } = require('./migrate');
-const { purgeExpiredSessions } = require('./sessions');
+const { runMigrations } = require('./config/migrate');
+const { purgeExpiredSessions } = require('./services/sessions');
 
 const app = createApp();
 const server = app.listen(config.port, () => {

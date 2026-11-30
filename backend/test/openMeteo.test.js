@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { normalizeForecast } = require('../src/openMeteo');
+const { normalizeForecast } = require('../src/services/openMeteo');
 
 const hours = (date, hum, temp = 20, rain = 15) =>
   Array.from({ length: 24 }, (_, h) => ({

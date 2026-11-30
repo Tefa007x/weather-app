@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const v = require('../src/validators');
+const v = require('../src/utils/validators');
 
 test('usernames: allows spaces and apostrophes, rejects "@" and short names', () => {
   assert.strictEqual(v.validateUsername('Mostafa Tamer'), null);

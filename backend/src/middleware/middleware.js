@@ -1,8 +1,8 @@
-const config = require('./config');
-const { pool } = require('./db');
+const config = require('../config/config');
+const { pool } = require('../config/db');
 const { AppError, wrap } = require('./errors');
-const { hashToken } = require('./sessions');
-const { toUser } = require('./models');
+const { hashToken } = require('../services/sessions');
+const { toUser } = require('../utils/models');
 
 /** Reject API traffic with 503 until startup migrations have completed. */
 function requireReady(req, res, next) {

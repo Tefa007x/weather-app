@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { TtlCache } = require('../src/cache');
+const { TtlCache } = require('../src/services/cache');
 
 test('returns values until they expire', async () => {
   const c = new TtlCache();
