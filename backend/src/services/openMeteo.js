@@ -3,7 +3,8 @@ const { TtlCache } = require('./cache');
 const { AppError } = require('../middleware/errors');
 const { describe } = require('../utils/weatherCodes');
 
-const cache = new TtlCache(500);
+const geoCache = new TtlCache(1000);
+const forecastCache = new TtlCache(500);
 const inFlight = new Map();
 const HOUR = 3600 * 1000;
 const WORLD_REFRESH_COOLDOWN_MS = 60 * 1000;
@@ -64,30 +65,30 @@ function toPlace(r) {
 
 function rememberPlace(place) {
   if (place && Number.isSafeInteger(place.id)) {
-    cache.set(`place:${place.id}`, place, 24 * HOUR);
+    geoCache.set(`place:${place.id}`, place, 24 * HOUR);
   }
 }
 
 function getCachedPlace(id) {
-  return cache.get(`place:${id}`) || null;
+  return geoCache.get(`place:${id}`) || null;
 }
 
 /** Multi-result city autocomplete search (cached + stores each verified place by id). */
 async function searchPlaces(query, limit = 6) {
   const count = Math.min(Math.max(Number(limit) || 6, 1), 10);
   const key = `search:${count}:${query.toLowerCase()}`;
-  const cached = cache.get(key);
+  const cached = geoCache.get(key);
   if (cached !== undefined) return cached;
 
   return coalesce(key, async () => {
-    const again = cache.get(key);
+    const again = geoCache.get(key);
     if (again !== undefined) return again;
 
     const params = new URLSearchParams({ name: query, count: String(count), language: 'en', format: 'json' });
     const data = await fetchJson(`${config.openMeteo.geocodingUrl}?${params}`);
     const results = Array.isArray(data && data.results) ? data.results.map(toPlace) : [];
     results.forEach(rememberPlace);
-    cache.set(key, results, results.length ? 24 * HOUR : 10 * 60 * 1000);
+    geoCache.set(key, results, results.length ? 24 * HOUR : 10 * 60 * 1000);
     return results;
   });
 }
@@ -95,11 +96,11 @@ async function searchPlaces(query, limit = 6) {
 /** City name -> top matching place { id, name, admin1, country, latitude, longitude }. */
 async function geocode(query) {
   const key = `geo:${query.toLowerCase()}`;
-  const cached = cache.get(key);
+  const cached = geoCache.get(key);
   if (cached !== undefined) return cached;
 
   return coalesce(key, async () => {
-    const again = cache.get(key);
+    const again = geoCache.get(key);
     if (again !== undefined) return again;
 
     const params = new URLSearchParams({ name: query, count: '1', language: 'en', format: 'json' });
@@ -107,7 +108,7 @@ async function geocode(query) {
     const r = data && data.results && data.results[0];
     const place = r ? toPlace(r) : null;
     if (place) rememberPlace(place);
-    cache.set(key, place, place ? 24 * HOUR : 10 * 60 * 1000);
+    geoCache.set(key, place, place ? 24 * HOUR : 10 * 60 * 1000);
     return place;
   });
 }
@@ -116,7 +117,7 @@ async function geocode(query) {
 async function getPlaceById(id) {
   const cached = getCachedPlace(id);
   if (cached) return cached;
-  if (cache.get(`place-missing:${id}`)) return null;
+  if (geoCache.get(`place-missing:${id}`)) return null;
 
   const key = `place-lookup:${id}`;
   return coalesce(key, async () => {
@@ -130,13 +131,13 @@ async function getPlaceById(id) {
       data = await fetchJson(`${getUrl}?${params}`);
     } catch (err) {
       if (err instanceof AppError && (err.message.includes('HTTP 400') || err.message.includes('HTTP 404'))) {
-        cache.set(`place-missing:${id}`, true, 10 * 60 * 1000);
+        geoCache.set(`place-missing:${id}`, true, 10 * 60 * 1000);
         return null;
       }
       throw err;
     }
     if (!data || data.error || !Number.isSafeInteger(data.id) || !data.name) {
-      cache.set(`place-missing:${id}`, true, 10 * 60 * 1000);
+      geoCache.set(`place-missing:${id}`, true, 10 * 60 * 1000);
       return null;
     }
     const place = toPlace(data);
@@ -254,11 +255,11 @@ async function getForecast(place) {
   const lat = Number(place.latitude);
   const lon = Number(place.longitude);
   const key = `fc:${lat.toFixed(2)},${lon.toFixed(2)}`;
-  const cached = cache.get(key);
+  const cached = forecastCache.get(key);
   if (cached) return cached;
 
   return coalesce(key, async () => {
-    const again = cache.get(key);
+    const again = forecastCache.get(key);
     if (again) return again;
 
     const params = new URLSearchParams({
@@ -271,14 +272,14 @@ async function getForecast(place) {
       forecast_days: '7',
     });
     const result = normalizeForecast(await fetchJson(`${config.openMeteo.forecastUrl}?${params}`));
-    cache.set(key, result, config.cacheTtlMs);
+    forecastCache.set(key, result, config.cacheTtlMs);
     return result;
   });
 }
 
 /** Current conditions for all world cities in a single upstream request (cached, with cooldown refresh). */
 async function getWorld({ forceRefresh = false } = {}) {
-  const cached = cache.get('world');
+  const cached = forecastCache.get('world');
   if (cached) {
     if (!forceRefresh) return cached;
     const ageMs = Date.now() - Date.parse(cached.updatedAt);
@@ -313,7 +314,7 @@ async function getWorld({ forceRefresh = false } = {}) {
     if (!cities.length) throw unavailable('unexpected data');
 
     const result = { updatedAt: new Date().toISOString(), cities };
-    cache.set('world', result, config.cacheTtlMs);
+    forecastCache.set('world', result, config.cacheTtlMs);
     return result;
   });
 }

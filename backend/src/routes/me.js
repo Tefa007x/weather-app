@@ -6,6 +6,7 @@ const { pool } = require('../config/db');
 const { AppError, wrap, fromDbError } = require('../middleware/errors');
 const { toUser } = require('../utils/models');
 const { normalizeUsername, normalizeEmail, validateUsername, validateEmail, validatePassword } = require('../utils/validators');
+const { insertSession, setSessionCookie } = require('../services/sessions');
 
 const settingsLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -13,6 +14,7 @@ const settingsLimiter = rateLimit({
   skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: (req) => `user:${req.user.id}`,
   handler: (req, res, next) => next(new AppError(429, 'too_many_requests', 'Too many failed attempts. Please wait a few minutes and try again.')),
 });
 
@@ -58,17 +60,38 @@ router.patch('/', settingsLimiter, wrap(async (req, res) => {
     values.push(await bcrypt.hash(body.newPassword, config.bcryptRounds));
   }
 
+  let rotatedToken = null;
   if (sets.length) {
+    if (res.locals.timedOut || res.headersSent) return;
+    const conn = await pool.getConnection();
     try {
-      await pool.query(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...values, me.id]);
-    } catch (err) {
-      throw fromDbError(err);
-    }
-  }
-  // After a password change every other device is signed out.
-  if (body.newPassword) await pool.query('DELETE FROM sessions WHERE user_id = ? AND id <> ?', [me.id, req.sessionId]);
+      if (res.locals.timedOut || res.headersSent) return;
+      await conn.beginTransaction();
+      await conn.query(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...values, me.id]);
 
+      if (body.newPassword) {
+        await conn.query('DELETE FROM sessions WHERE user_id = ?', [me.id]);
+        const session = await insertSession(me.id, req, conn);
+        rotatedToken = session.token;
+      }
+
+      if (res.locals.timedOut || res.headersSent) {
+        await conn.rollback();
+        return;
+      }
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback().catch(() => {});
+      throw fromDbError(err);
+    } finally {
+      conn.release();
+    }
+    if (rotatedToken && !res.headersSent) setSessionCookie(res, rotatedToken);
+  }
+
+  if (res.locals.timedOut || res.headersSent) return;
   const [rows] = await pool.query('SELECT id, username, email, temperature_unit FROM users WHERE id = ?', [me.id]);
+  if (res.locals.timedOut || res.headersSent) return;
   if (!rows.length) throw new AppError(401, 'unauthorized', 'Your session has expired. Please sign in again.');
   res.json({ user: toUser(rows[0]) });
 }));
