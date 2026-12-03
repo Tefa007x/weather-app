@@ -50,6 +50,7 @@ function requestLog(req, res, next) {
   const start = Date.now();
   res.on('finish', () => {
     if (req.path === '/api/health') return;
+    if (req.path === '/api/ready' && res.statusCode === 200) return;
     console.log(JSON.stringify({ level: 'info', method: req.method, path: req.path, status: res.statusCode, ms: Date.now() - start }));
   });
   next();

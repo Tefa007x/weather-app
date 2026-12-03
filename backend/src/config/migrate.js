@@ -19,6 +19,7 @@ const STATEMENTS = [
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     user_id INT UNSIGNED NOT NULL,
     token_hash CHAR(64) NOT NULL,
+    user_agent VARCHAR(255) NOT NULL DEFAULT '',
     expires_at DATETIME NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uq_sessions_token (token_hash),
@@ -60,6 +61,7 @@ const STATEMENTS = [
 
 // MySQL 8.4 does not support "ADD COLUMN IF NOT EXISTS"; run standard ALTER and ignore ER_DUP_FIELDNAME.
 const COLUMN_MIGRATIONS = [
+  "ALTER TABLE sessions ADD COLUMN user_agent VARCHAR(255) NOT NULL DEFAULT '' AFTER token_hash",
   "ALTER TABLE favorites ADD COLUMN admin1 VARCHAR(120) NOT NULL DEFAULT '' AFTER name",
   "ALTER TABLE search_history ADD COLUMN admin1 VARCHAR(120) NOT NULL DEFAULT '' AFTER name",
 ];

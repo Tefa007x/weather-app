@@ -2,7 +2,7 @@
 # End-to-end API check for a running stack (needs only bash + curl).
 set -u
 BASE="${BASE_URL:-http://localhost:8080}"
-JAR="$(mktemp)"; trap 'rm -f "$JAR"' EXIT
+JAR="$(mktemp)"; OLD_JAR=""; trap 'rm -f "$JAR" "${OLD_JAR:-}"' EXIT
 PASS=0; FAIL=0
 U="smoke$(date +%s)"; EMAIL="$U@example.com"; PW1="first-password-1"; PW2="second-password-2"
 STATUS=""; BODY=""
@@ -65,6 +65,7 @@ req GET "/api/weather?id=999999999"; expect "unknown place id gives 404" 404
 echo "[places]"
 req GET /api/places;                expect "recent searches contain the search" 200 '"recent":[{'
 req POST /api/favorites "{\"placeId\":$PLACE_ID}"; expect "add favorite" 201
+req POST /api/favorites "{\"placeId\":$PLACE_ID}"; expect "adding duplicate favorite stays 201" 201
 req GET /api/places;                expect "favorite is listed" 200 '"favorites":[{'
 req POST /api/favorites '{"placeId":999999999}';   expect "cannot favorite an unverified place" 404
 req DELETE "/api/favorites/$PLACE_ID";             expect "remove favorite" 204
@@ -78,13 +79,23 @@ req PATCH /api/me "{\"username\":\"$U\",\"email\":\"changed-$EMAIL\"}"
 expect "changing email needs the current password" 400 current_password_required
 req PATCH /api/me "{\"username\":\"$U\",\"email\":\"changed-$EMAIL\",\"currentPassword\":\"wrong-password\"}"
 expect "wrong current password is 403 (not 401)" 403 wrong_password
+OLD_JAR="$(mktemp)"
+cp "$JAR" "$OLD_JAR"
 req PATCH /api/me "{\"username\":\"$U\",\"email\":\"$EMAIL\",\"currentPassword\":\"$PW1\",\"newPassword\":\"$PW2\"}"
 expect "password change succeeds" 200
+req GET /api/auth/me; expect "rotated session cookie stays valid after password change" 200 "\"username\":\"$U\""
+OLD_STATUS=$(curl -sS -m 25 -o /dev/null -w '%{http_code}' -b "$OLD_JAR" "$BASE/api/auth/me")
+rm -f "$OLD_JAR"; OLD_JAR=""
+if [ "$OLD_STATUS" = "401" ]; then
+  ok "old session cookie invalidated after password change"
+else
+  STATUS="$OLD_STATUS"; BODY=""; bad "old session cookie invalidated after password change"
+fi
 
 echo "[security]"
 req POST /api/auth/logout;      expect "logout" 204
 req GET /api/auth/me;           expect "session is revoked after logout" 401
-OUT=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/auth/login" -H 'Content-Type: application/json' -H 'Origin: http://evil.example' -d "{\"identifier\":\"$U\",\"password\":\"$PW2\"}")
+OUT=$(curl -s -m 25 -o /dev/null -w '%{http_code}' -X POST "$BASE/api/auth/login" -H 'Content-Type: application/json' -H 'Origin: http://evil.example' -d "{\"identifier\":\"$U\",\"password\":\"$PW2\"}")
 [ "$OUT" = "403" ] && ok "cross-origin POST is blocked" || { STATUS=$OUT; bad "cross-origin POST is blocked"; }
 req POST /api/auth/login "{\"identifier\":\"$U\",\"password\":\"$PW1\"}"; expect "old password no longer works" 401 invalid_credentials
 req POST /api/auth/login "{\"identifier\":\"$U\",\"password\":\"$PW2\"}"; expect "login with username + new password" 200

@@ -13,6 +13,7 @@ test('day and night variants', () => {
 test('snow, thunder, fog and unknown codes', () => {
   assert.strictEqual(describe(73).icon, 'snow');
   assert.strictEqual(describe(95).icon, 'thunder');
+  assert.deepStrictEqual(describe(97), { label: 'Heavy Thunderstorm', icon: 'thunder' });
   assert.strictEqual(describe(99).icon, 'thunder');
   assert.strictEqual(describe(45).icon, 'cloud');
   assert.deepStrictEqual(describe(12345), { label: 'Unknown', icon: 'cloud' });

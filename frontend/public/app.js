@@ -55,6 +55,8 @@ const S = {
   world: null,
   worldAt: 0,
   seq: 0,
+  unitSeq: 0,
+  placesSeq: 0,
   retry: null,
   acItems: [],
   acIndex: -1,
@@ -395,6 +397,8 @@ async function enterApp(user, { silent = false, restore = false } = {}) {
 
 function resetClientState() {
   S.seq += 1;
+  S.unitSeq += 1;
+  S.placesSeq += 1;
   closeAutocomplete();
   clearUiState();
   Object.assign(S, { user: null, view: 'dashboard', weather: null, days: [], selectedDayIndex: 0, favorites: [], recent: [], world: null, worldAt: 0 });
@@ -438,10 +442,16 @@ function updateUserInterface() {
 
 // ── AUTOCOMPLETE SEARCH ──
 function closeAutocomplete() {
+  clearTimeout(S.acTimer);
+  S.acTimer = null;
+  S.acSeq += 1;
   const dd = $('ac-dropdown');
   const input = $('city-search-input');
   if (dd) dd.classList.remove('open');
-  if (input) input.setAttribute('aria-expanded', 'false');
+  if (input) {
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+  }
   S.acItems = [];
   S.acIndex = -1;
 }
@@ -456,6 +466,7 @@ function renderAutocomplete(items, query) {
   list.textContent = '';
   S.acItems = items;
   S.acIndex = -1;
+  input.removeAttribute('aria-activedescendant');
 
   if (title) title.textContent = items.length ? `Matching Cities (${items.length})` : 'No Matches';
 
@@ -471,7 +482,9 @@ function renderAutocomplete(items, query) {
       btn.type = 'button';
       btn.className = 'ac-item';
       btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', 'false');
       btn.dataset.idx = String(idx);
+      btn.id = `ac-opt-${idx}`;
 
       const nameWrap = document.createElement('div');
       const nameDiv = document.createElement('div');
@@ -502,8 +515,11 @@ function highlightAutocomplete(nextIndex) {
   if (!dd || !S.acItems.length) return;
   const total = S.acItems.length;
   S.acIndex = ((nextIndex % total) + total) % total;
+  const input = $('city-search-input');
+  if (input) input.setAttribute('aria-activedescendant', `ac-opt-${S.acIndex}`);
   dd.querySelectorAll('.ac-item').forEach((el, idx) => {
     el.classList.toggle('active', idx === S.acIndex);
+    el.setAttribute('aria-selected', String(idx === S.acIndex));
     if (idx === S.acIndex) el.scrollIntoView({ block: 'nearest' });
   });
 }
@@ -881,15 +897,22 @@ function carouselNavigate(dir, { focusActive = false } = {}) {
 
 // ── MY PLACES ──
 async function loadPlaces({ autoRestore = false } = {}) {
+  const reqUserId = S.user?.id;
+  if (!reqUserId) return;
+  const placesSeq = ++S.placesSeq;
   const startSeq = S.seq;
+  let data;
   try {
-    const data = await api('GET', '/places');
-    S.favorites = data.favorites;
-    S.recent = data.recent;
+    data = await api('GET', '/places');
   } catch {
+    if (placesSeq !== S.placesSeq || S.user?.id !== reqUserId) return;
     if (autoRestore && S.seq === startSeq && !S.weather) setDashboardState('idle');
     return;
   }
+  if (placesSeq !== S.placesSeq || S.user?.id !== reqUserId) return;
+
+  S.favorites = data.favorites;
+  S.recent = data.recent;
   if (S.weather) {
     S.weather.isFavorite = S.favorites.some((f) => f.id === S.weather.place.id);
   }
@@ -1134,6 +1157,9 @@ function applyUnitUi() {
 
 async function setTemperatureUnit(newUnit) {
   if (S.unit === newUnit) return;
+  const reqUserId = S.user?.id;
+  if (!reqUserId) return;
+  const requestSeq = ++S.unitSeq;
   const previous = S.unit;
   S.unit = newUnit;
   applyUnitUi();
@@ -1143,9 +1169,11 @@ async function setTemperatureUnit(newUnit) {
   renderWorldWeatherGrid();
   try {
     await api('PATCH', '/me/preferences', { temperatureUnit: newUnit });
+    if (requestSeq !== S.unitSeq || S.user?.id !== reqUserId) return;
     S.user.temperatureUnit = newUnit;
     showToast(`Units updated to °${newUnit} / ${newUnit === 'F' ? 'mph' : 'km/h'}`);
   } catch (err) {
+    if (requestSeq !== S.unitSeq || S.user?.id !== reqUserId) return;
     S.unit = previous;
     applyUnitUi();
     renderHeroCard();

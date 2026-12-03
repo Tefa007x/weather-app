@@ -47,6 +47,9 @@ test('normalizeForecast maps Open-Meteo output to the frontend shape', () => {
   assert.strictEqual(out.daily.length, 2);
   assert.strictEqual(out.daily[0].humidity, 60);
   assert.strictEqual(out.daily[1].humidity, 80);
+  assert.strictEqual(out.daily[0].hourly.length, 24);
+  assert.strictEqual(out.daily[1].hourly.length, 24);
+  assert.strictEqual(out.daily[1].hourly[0].time, '2026-11-13T00:00');
   assert.strictEqual(out.daily[0].high, 24);
   assert.strictEqual(out.daily[0].windSpeed, 14);
   assert.strictEqual(out.daily[0].rainChance, 65);

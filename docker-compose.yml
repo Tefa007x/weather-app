@@ -34,6 +34,7 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
       WEATHER_CACHE_TTL_SECONDS: ${WEATHER_CACHE_TTL_SECONDS:-600}
+      OPEN_METEO_TIMEOUT_MS: ${OPEN_METEO_TIMEOUT_MS:-5000}
       BCRYPT_ROUNDS: ${BCRYPT_ROUNDS:-12}
       AUTH_RATE_LIMIT: ${AUTH_RATE_LIMIT:-30}
       LOGIN_RATE_LIMIT: ${LOGIN_RATE_LIMIT:-20}
@@ -44,13 +45,13 @@ services:
       mysql:
         condition: service_healthy
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:3000:3000" # direct API access for local testing
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/ready || exit 1"]
-      interval: 5s 
+      interval: 5s
       timeout: 3s
       retries: 20
-      start_period: 10s                # direct API access for curl/Postman while testing
+      start_period: 10s
 
   frontend:
     build: ./frontend

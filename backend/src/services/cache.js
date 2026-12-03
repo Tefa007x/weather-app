@@ -25,6 +25,10 @@ class TtlCache {
     }
     this.map.set(key, { value, expires: Date.now() + ttlMs });
   }
+
+  delete(key) {
+    this.map.delete(key);
+  }
 }
 
 module.exports = { TtlCache };
